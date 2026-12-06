@@ -3,7 +3,11 @@
 # https://github.com/Aniverse/inexistence
 # Author: Aniverse
 # Modified: 兼容含括号/特殊字符的路径，支持命令行参数+标准输入，调整输出路径及文件夹名规则，添加pixhost上传功能，增加ISO文件支持
-# 使用：./screenshot.sh "/视频所在的绝对目录或ISO文件路径"
+# 使用：./screenshot.sh [-y] [-t] "/视频所在的绝对目录或ISO文件路径"
+#   -y  跳过询问，自动截图 + 输出 mediainfo（适合脚本/定时任务调用）
+#   -t  仅测试模式，打印识别信息后退出，不截图
+#   不带 -y 时会依次询问「是否截图」「是否输出 mediainfo」：回车=是，输入 n=否
+#   非交互环境（stdin 无输入）默认不截图、不输出 mediainfo
 # --------------------------------------------------------------------------------
 # 输出路径：/home/screenshot/[文件夹名]
 # 文件夹名规则：
@@ -73,16 +77,19 @@ fenbianlv=""
 mediapath=""
 is_iso=false
 iso_filename_clean=""
+assume_yes=false   # -y 参数：跳过询问，直接按“是”执行
 
-# 第一步：尝试从命令行参数获取路径（兼容空格、已加引号的特殊字符）
+# 第一步：解析命令行参数（过滤 -y / -t，其余拼成路径，兼容空格与特殊字符）
 if [[ $# -ge 1 ]]; then
-    last_arg="${@: -1}"
-    if [[ "$last_arg" == "-t" ]]; then
-        fenbianlv="-t"
-        mediapath="${*% -t}"  # 拼接除测试参数外的所有内容
-    else
-        mediapath="$*"  # 拼接所有参数为完整路径
-    fi
+    args=()
+    for a in "$@"; do
+        case "$a" in
+            -y|--yes) assume_yes=true ;;   # 自动全部确认
+            -t)       fenbianlv="-t" ;;    # 测试模式，只打印信息
+            *)        args+=("$a") ;;      # 其余当作路径的一部分
+        esac
+    done
+    mediapath="${args[*]}"
 
     # 验证命令行参数路径是否有效（存在且非空）
     if [[ -e "$mediapath" && ( -f "$mediapath" || ( -d "$mediapath" && -n "$(ls -A "$mediapath" 2>/dev/null)" ) ) ]]; then
@@ -344,17 +351,32 @@ mkdir -p "$outputpath"
 echo -e "${bold}Output directory: ${yellow}${outputpath}${normal}"
 
 # 截图前询问：是否截图 / 是否输出 mediainfo
-do_screenshot=n
-do_mediainfo=n
+# 规则：回车=是；输入 n=否；-y 参数=全部自动是；无任何输入(EOF/非交互)=全部否
+do_screenshot=y
+do_mediainfo=y
 echo -e "\n${bold}已识别视频文件：${normal}${blue}${file_title_clean}${normal}"
 
-echo -e -n "${bold}① 是否开始截图（共 ${pics} 张）？输入 y 开始，其他跳过 (y/N)：${normal}"
-read -r screenshot_answer
-[[ "$screenshot_answer" =~ ^[yY]([eE][sS])?$ ]] && do_screenshot=y
+if [[ $assume_yes == true ]]; then
+    echo -e "${green}已启用 -y 参数：自动截图并输出 mediainfo${normal}"
+else
+    echo -e -n "${bold}① 是否开始截图（共 ${pics} 张）？回车=是，输入 n 跳过 (Y/n)：${normal}"
+    if read -r screenshot_answer; then
+        [[ "$screenshot_answer" =~ ^[nN]([oO])?$ ]] && do_screenshot=n
 
-echo -e -n "${bold}② 是否输出 mediainfo 信息？输入 y 输出，其他跳过 (y/N)：${normal}"
-read -r mediainfo_answer
-[[ "$mediainfo_answer" =~ ^[yY]([eE][sS])?$ ]] && do_mediainfo=y
+        echo -e -n "${bold}② 是否输出 mediainfo 信息？回车=是，输入 n 跳过 (Y/n)：${normal}"
+        if read -r mediainfo_answer; then
+            [[ "$mediainfo_answer" =~ ^[nN]([oO])?$ ]] && do_mediainfo=n
+        else
+            do_mediainfo=n
+            echo
+        fi
+    else
+        # stdin 已结束（cron / </dev/null / 管道无输入）：默认不截图、不输出
+        do_screenshot=n
+        do_mediainfo=n
+        echo -e "\n${yellow}未检测到输入（非交互环境），默认不截图、不输出 mediainfo${normal}"
+    fi
+fi
 
 if [[ $do_screenshot == y ]]; then
 echo -e "\n${green}开始截图...${normal}"
