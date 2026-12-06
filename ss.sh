@@ -109,7 +109,7 @@ if [[ -f "$mediapath" && ( "$mediapath" =~ \.iso$ || "$mediapath" =~ \.ISO$ ) ]]
     is_iso=true
     iso_filename=$(basename "$mediapath")
     # 清理ISO文件名（移除扩展名和特殊字符）
-    iso_filename_clean=$(echo "$iso_filename" | tr '[:space:]' '.' | tr -d '()[]<>:"' | sed 's/\.+$//' | sed 's/\.iso$//i')
+    iso_filename_clean=$(printf '%s' "$iso_filename" | tr '[:space:]' '.' | tr -d '()[]<>:"' | sed 's/\.[iI][sS][oO]$//' | sed 's/\.\+$//')
     
     echo -e "\n${bold}检测到ISO文件：${blue}$iso_filename${normal}"
     
@@ -174,9 +174,8 @@ disk_path="$( dirname "$( dirname "$(dirname "$mediapath")")")" && disk_title="$
 
 # 清理光盘标题特殊字符
 [[ ! -z "$disk_title" ]] && {
-disk_title_clean="$(echo "$disk_title"       | tr '[:space:]' '.')"
-disk_title_clean="$(echo "$disk_title_clean" | sed s'/[.]$//')"
-disk_title_clean="$(echo "$disk_title_clean" | tr -d '()')" ; }
+disk_title_clean="$(printf '%s' "$disk_title" | tr '[:space:]' '.')"
+disk_title_clean="$(printf '%s' "$disk_title_clean" | tr -d '()' | sed 's/\.\+$//')" ; }
 
 # 输出来源信息
 if [[ $Source == DVD ]]; then
@@ -257,7 +256,7 @@ ${cyan}DVD VOB File  ${yellow}$mediapath${normal}" ; }
 
 # 处理文件名（清理特殊字符）
 file_title=$(basename "$mediapath")
-file_title_clean="$(echo "$file_title" | tr '[:space:]' '.' | tr -d '()[]<>:"' | sed 's/\.+$//')"
+file_title_clean="$(printf '%s' "$file_title" | tr '[:space:]' '.' | tr -d '()[]<>:"' | sed 's/\.\+$//')"
 [[ ! -z "$disk_title_clean" ]] &&
 file_title_clean="$(echo "${disk_title_clean}.${file_title_clean}")"
 # 若为ISO文件，使用ISO文件名作为前缀
@@ -339,11 +338,26 @@ else
 fi
 
 # 清理文件夹名特殊字符
-folder_name_clean=$(echo "$folder_name" | tr '[:space:]' '.' | tr -d '()[]<>:"' | sed 's/\.+$//')
+folder_name_clean=$(printf '%s' "$folder_name" | tr '[:space:]' '.' | tr -d '()[]<>:"' | sed 's/\.\+$//')
 outputpath="${screenshot_root}/${folder_name_clean}"
 mkdir -p "$outputpath"
 echo -e "${bold}Output directory: ${yellow}${outputpath}${normal}"
 
+# 截图前询问：是否截图 / 是否输出 mediainfo
+do_screenshot=n
+do_mediainfo=n
+echo -e "\n${bold}已识别视频文件：${normal}${blue}${file_title_clean}${normal}"
+
+echo -e -n "${bold}① 是否开始截图（共 ${pics} 张）？输入 y 开始，其他跳过 (y/N)：${normal}"
+read -r screenshot_answer
+[[ "$screenshot_answer" =~ ^[yY]([eE][sS])?$ ]] && do_screenshot=y
+
+echo -e -n "${bold}② 是否输出 mediainfo 信息？输入 y 输出，其他跳过 (y/N)：${normal}"
+read -r mediainfo_answer
+[[ "$mediainfo_answer" =~ ^[yY]([eE][sS])?$ ]] && do_mediainfo=y
+
+if [[ $do_screenshot == y ]]; then
+echo -e "\n${green}开始截图...${normal}"
 # 生成截图（保持原参数不变）
 for c in $(seq -w 1 $pics) ; do
     i=$(expr $i + $timestampsetting) ; timestamp=$(date -u -d @$i +%H:%M:%S)
@@ -377,6 +391,9 @@ for c in $(seq -w 1 $pics) ; do
         fi
     }
 done
+else
+echo -e "\n${yellow}已跳过截图，不生成截图文件${normal}"
+fi
 
 # 生成媒体信息文件
 echo -ne "\nWriting ${blue}${file_title_clean}.mediainfo.txt${normal} ...  "
@@ -418,14 +435,14 @@ else
     echo -e "\n${yellow}Warning: No Blu-ray info files found in BDMV directory${normal}"
 fi ; }
 
-# 新增：上传截图到pixhost
-echo -e "\n${bold}Uploading screenshots to pixhost...${normal}"
-
+# 新增：上传截图到pixhost（仅在截图后执行）
 # 定义上传参数
 MAX_RETRIES=3  # 最大重试次数
-SHOW_URLS=()   # 存储成功上传的图片URL
+SHOW_URLS=()   # 存储成功上传的图片URL（先初始化，跳过截图时后续仍需引用）
 FILE_PREFIX="${file_title_clean}.scr"
 FILE_SUFFIX=".png"
+if [[ $do_screenshot == y ]]; then
+echo -e "\n${bold}Uploading screenshots to pixhost...${normal}"
 
 # 遍历所有截图文件（1到$pics）
 for c in $(seq -w 1 $pics); do
@@ -476,6 +493,9 @@ for c in $(seq -w 1 $pics); do
         fi
     done
 done
+else
+echo -e "\n${yellow}已跳过截图，无需上传${normal}"
+fi
 
 # 将成功上传的URL写入媒体信息文件（置于最前面）
 MEDIA_INFO_FILE="${outputpath}/${file_title_clean}.mediainfo.txt"
@@ -497,7 +517,7 @@ if [[ ${#SHOW_URLS[@]} -gt 0 ]]; then
     mv -f "$TEMP_FILE" "$MEDIA_INFO_FILE"
     
     echo -e "\n${green}已将截图链接添加到媒体信息文件最前面${normal}"
-else
+elif [[ $do_screenshot == y ]]; then
     echo -e "\n${yellow}Warning: No successful image uploads to add to mediainfo file${normal}"
 fi
 
@@ -514,6 +534,21 @@ if [[ ${#SHOW_URLS[@]} -gt 0 ]]; then
     done
 fi
 
+# 输出 mediainfo 信息（对应上面的第 ② 个询问）
+if [[ $do_mediainfo == y ]]; then
+    echo -e "\n${bold}${cyan}==================== mediainfo 信息 ====================${normal}\n"
+    if [[ -f "$mediapath" ]]; then
+        mediainfo "$mediapath"
+    elif [[ -f "$MEDIA_INFO_FILE" ]]; then
+        cat "$MEDIA_INFO_FILE"
+    else
+        echo -e "${red}未找到 mediainfo 信息文件：$MEDIA_INFO_FILE${normal}"
+    fi
+    echo -e "\n${bold}${cyan}=======================================================${normal}"
+else
+    echo -e "\n${yellow}已跳过 mediainfo 信息输出${normal}"
+fi
+
 # 处理ISO文件的卸载
 if [[ $is_iso == true ]]; then
     echo -e "\n${bold}开始卸载ISO挂载...${normal}"
@@ -526,23 +561,3 @@ fi
 
 # 完成提示
 echo -e "\n${bold}Done. All files are stored in ${yellow}\"${outputpath}\"${normal}\n"
-
-# 最后一步：询问是否显示 mediainfo 信息
-echo -e -n "${bold}是否显示 mediainfo 信息？(y/N)：${normal}"
-show_mediainfo=""
-read -r show_mediainfo
-
-if [[ "$show_mediainfo" =~ ^[yY]([eE][sS])?$ ]]; then
-    echo -e "\n${bold}${cyan}==================== mediainfo 信息 ====================${normal}\n"
-    # ISO 已卸载或源文件不可直接读取时，回退到已生成的 mediainfo 文本
-    if [[ -f "$mediapath" && $is_iso != true ]]; then
-        mediainfo "$mediapath"
-    elif [[ -f "$MEDIA_INFO_FILE" ]]; then
-        cat "$MEDIA_INFO_FILE"
-    else
-        echo -e "${red}未找到 mediainfo 信息文件：$MEDIA_INFO_FILE${normal}"
-    fi
-    echo -e "\n${bold}${cyan}=======================================================${normal}\n"
-else
-    echo -e "${bold}已跳过 mediainfo 信息显示${normal}\n"
-fi
