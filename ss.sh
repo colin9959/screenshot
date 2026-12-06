@@ -526,3 +526,23 @@ fi
 
 # 完成提示
 echo -e "\n${bold}Done. All files are stored in ${yellow}\"${outputpath}\"${normal}\n"
+
+# 最后一步：询问是否显示 mediainfo 信息
+echo -e -n "${bold}是否显示 mediainfo 信息？(y/N)：${normal}"
+show_mediainfo=""
+read -r show_mediainfo
+
+if [[ "$show_mediainfo" =~ ^[yY]([eE][sS])?$ ]]; then
+    echo -e "\n${bold}${cyan}==================== mediainfo 信息 ====================${normal}\n"
+    # ISO 已卸载或源文件不可直接读取时，回退到已生成的 mediainfo 文本
+    if [[ -f "$mediapath" && $is_iso != true ]]; then
+        mediainfo "$mediapath"
+    elif [[ -f "$MEDIA_INFO_FILE" ]]; then
+        cat "$MEDIA_INFO_FILE"
+    else
+        echo -e "${red}未找到 mediainfo 信息文件：$MEDIA_INFO_FILE${normal}"
+    fi
+    echo -e "\n${bold}${cyan}=======================================================${normal}\n"
+else
+    echo -e "${bold}已跳过 mediainfo 信息显示${normal}\n"
+fi
